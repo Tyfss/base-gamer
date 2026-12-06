@@ -1,0 +1,26 @@
+# NUNCA enviar: chave de assinatura do app Android e a senha dela
+chave/
+*.jks
+*.keystore
+SENHA*
+
+# Arquivos gerados
+build/
+distribuir/
+host/bin/
+host/res/*.res
+instalador/BaseGamerHost.exe
+instalador/Instalar*.exe
+instalador/Desinstalar*.exe
+instalador/gera-desinstalador.exe
+*.zip
+*.pdb
+
+# Android Studio / Gradle
+client-android/.gradle/
+client-android/.idea/
+client-android/.kotlin/
+client-android/build/
+client-android/app/build/
+client-android/local.properties
+*.iml

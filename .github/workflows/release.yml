@@ -1,0 +1,148 @@
+# Gera e assina uma versão do Base Gamer.
+#
+# Como usar: crie uma tag "v1.6" (por exemplo) e envie para o GitHub, ou rode pela aba Actions.
+#
+# Assinatura do programa do PC (grátis para projetos de código aberto): SignPath Foundation.
+# Depois que o projeto for aprovado em https://signpath.org, configure no GitHub
+# (Settings > Secrets and variables > Actions):
+#   segredo  SIGNPATH_API_TOKEN
+#   variável SIGNPATH_ORGANIZATION_ID
+#   variável SIGNPATH_PROJECT_SLUG      (ex.: base-gamer)
+#   variável SIGNPATH_POLICY_SLUG       (ex.: release-signing)
+#   variável SIGNPATH_ARTIFACT_CONFIG   (ex.: initial) — a configuração assina todos os .exe da raiz do zip
+# Sem essas configurações, o fluxo gera os arquivos sem assinatura (para teste).
+#
+# App do celular: assinado com a chave do projeto, guardada como segredo
+#   ANDROID_KEYSTORE_BASE64 (o arquivo .jks em base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+name: Gerar versão
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pc:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ferramentas (Zig e NSIS)
+        run: |
+          python -m pip install ziglang==0.17.1
+          choco install nsis -y --no-progress
+          echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+
+      - name: Compilar o programa e o desinstalador
+        run: |
+          PYTHON=python scripts/build-pc.sh exe
+          PYTHON=python scripts/build-pc.sh uninst
+          mkdir -p para-assinar
+          cp build/BaseGamerHost.exe "build/Desinstalar Base Gamer.exe" para-assinar/
+
+      - name: Enviar para assinar (programa e desinstalador)
+        id: up1
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-sem-assinatura
+          path: para-assinar/
+
+      - name: Assinar (SignPath)
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.up1.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: assinados
+
+      - name: Montar o instalador
+        run: |
+          if [ -d assinados ]; then cp -f assinados/*.exe build/; fi
+          PYTHON=python scripts/build-pc.sh installer
+          mkdir -p instalador-final
+          cp build/Instalar*.exe instalador-final/
+
+      - name: Enviar o instalador para assinar
+        id: up2
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-sem-assinatura
+          path: instalador-final/
+
+      - name: Assinar o instalador (SignPath)
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.up2.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: instalador-assinado
+
+      - name: Escolher o instalador (assinado, se houver)
+        run: |
+          mkdir -p saida
+          if ls instalador-assinado/*.exe >/dev/null 2>&1; then cp instalador-assinado/*.exe saida/; else cp instalador-final/*.exe saida/; fi
+
+      - name: Guardar o instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-pc
+          path: saida/*.exe
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Gerar o APK assinado
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BG_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/chave.jks"
+            export BG_KEYSTORE="$RUNNER_TEMP/chave.jks"
+          fi
+          cd client-android
+          gradle assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-android
+          path: client-android/app/build/outputs/apk/release/*.apk
+
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [pc, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: arquivos
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            arquivos/instalador-pc/**/*.exe
+            arquivos/app-android/*.apk
