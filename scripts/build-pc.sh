@@ -34,7 +34,7 @@ build_exe() {
     done
     cd "$ROOT/host/res"
     # "-fo" (não "/fo"): no Git Bash do Windows, "/fo" vira um caminho de pasta.
-    MSYS_NO_PATHCONV=1 $ZIG rc -fo "$OBJ/basegamer.res" basegamer.rc
+    $ZIG rc -fo "$OBJ/basegamer.res" basegamer.rc
     $ZIG c++ -target x86_64-windows-gnu -O2 "$OBJ"/*.o "$OBJ/basegamer.res" -o "$ROOT/build/BaseGamerHost.exe" \
         -Wl,--subsystem,windows -ld3d11 -ldxgi -lws2_32 -liphlpapi -lwinmm -lole32 -loleaut32 -lsetupapi -lshell32 \
         -luser32 -lgdi32 -ladvapi32 -lbcrypt -lwinhttp -lcomdlg32 -lversion -lwindowscodecs -luuid -lmfplat \
