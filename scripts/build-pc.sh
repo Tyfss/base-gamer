@@ -19,8 +19,14 @@ mkdir -p "$OBJ"
 build_exe() {
     cd "$ROOT/host/src"
     local flags=(-target x86_64-windows-gnu -std=c++20 -O2 -I. -I../third_party/amf/include
-        -I../third_party/vigemclient/include -I../third_party/qrcodegen -I../third_party/shim
+        -I../third_party/vigemclient/include -I../third_party/qrcodegen
         -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -w)
+    # Só no Linux: corrige nomes de cabeçalhos com maiúsculas (no Windows os nomes não diferenciam e a
+    # correção faria o cabeçalho incluir a si mesmo).
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) ;;
+        *) flags+=(-I../third_party/shim) ;;
+    esac
     for f in *.cpp ../third_party/qrcodegen/*.cpp ../third_party/vigemclient/src/*.cpp; do
         [ -f "$f" ] || continue
         echo "compilando $f"
