@@ -9,8 +9,8 @@
 102 RCDATA "VT323.ttf"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,7,0,0
-PRODUCTVERSION 1,7,0,0
+FILEVERSION 1,6,0,0
+PRODUCTVERSION 1,6,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -20,11 +20,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Base Gamer"
             VALUE "FileDescription", "Base Gamer - jogue os jogos do PC no celular"
-            VALUE "FileVersion", "1.7.0"
+            VALUE "FileVersion", "1.6.0"
             VALUE "InternalName", "BaseGamerHost"
             VALUE "OriginalFilename", "BaseGamerHost.exe"
             VALUE "ProductName", "Base Gamer"
-            VALUE "ProductVersion", "1.7.0"
+            VALUE "ProductVersion", "1.6.0"
         END
     END
     BLOCK "VarFileInfo"

@@ -930,7 +930,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     timeBeginPeriod(1);
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     logInit();
-    logf("Base Gamer 1.7\n");
+    logf("Base Gamer 1.6\n");
     // "Iniciar com o Windows" aponta sempre para este programa (ex.: depois de instalar numa pasta nova).
     if (isAutostartEnabled()) setAutostart(true);
 

@@ -11,7 +11,7 @@ RequestExecutionLevel admin
 ManifestDPIAware true
 
 !define APPNAME "Base Gamer"
-!define VERSION "1.7"
+!define VERSION "1.6"
 !define EXE "BaseGamerHost.exe"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BaseGamer"
 !define VIGEM "ViGEmBus_1.22.0_x64_x86_arm64.exe"
@@ -28,11 +28,11 @@ InstallDir "$PROGRAMFILES64\Base Gamer"
 InstallDirRegKey HKLM "${UNINSTKEY}" "InstallLocation"
 BrandingText "Base Gamer ${VERSION}"
 
-VIProductVersion "1.7.0.0"
+VIProductVersion "1.6.0.0"
 VIAddVersionKey /LANG=0 "ProductName" "Base Gamer"
 VIAddVersionKey /LANG=0 "FileDescription" "Instalador do Base Gamer"
-VIAddVersionKey /LANG=0 "FileVersion" "1.7.0"
-VIAddVersionKey /LANG=0 "ProductVersion" "1.7.0"
+VIAddVersionKey /LANG=0 "FileVersion" "1.6.0"
+VIAddVersionKey /LANG=0 "ProductVersion" "1.6.0"
 VIAddVersionKey /LANG=0 "CompanyName" "Base Gamer"
 VIAddVersionKey /LANG=0 "LegalCopyright" "Base Gamer"
 

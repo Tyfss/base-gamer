@@ -380,6 +380,6 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        const val VERSION = "1.7"
+        const val VERSION = "1.6"
     }
 }
