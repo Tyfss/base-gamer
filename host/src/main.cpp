@@ -60,7 +60,7 @@ static bool g_trayHintShown = false;
 static float g_scale = 1.f;
 // Abas: a maioria só precisa da primeira (conectar o celular); o resto fica para quem quiser mexer.
 enum { TAB_HOME, TAB_SETTINGS, TAB_PHONES, TAB_REMOTE, TAB_LOG, TAB_COUNT };
-static const wchar_t* TAB_NAMES[TAB_COUNT] = {L"INÍCIO", L"CONFIGURAR", L"CELULARES", L"FORA DE CASA", L"DETALHES"};
+static const wchar_t* TAB_NAMES[TAB_COUNT] = {L"INICIO", L"CONFIGURAR", L"CELULARES", L"FORA DE CASA", L"DETALHES"};
 static int g_tab = TAB_HOME;
 static int g_buildTab = -1;  // aba dos controles sendo criados (-1 = sempre visível)
 static std::vector<std::pair<HWND, int>> g_tabCtl;
@@ -201,7 +201,7 @@ static void paintChrome(HDC dc) {
     SelectObject(dc, old);
     switch (g_tab) {
         case TAB_HOME: ui::panel(dc, S(310), S(178), S(490), S(330), L"COMO JOGAR", ui::CYAN, g_fontPixelSmall); break;
-        case TAB_SETTINGS: ui::panel(dc, S(20), S(178), S(780), S(330), L"CONFIGURAÇÕES", ui::CYAN, g_fontPixelSmall); break;
+        case TAB_SETTINGS: ui::panel(dc, S(20), S(178), S(780), S(330), L"AJUSTES", ui::CYAN, g_fontPixelSmall); break;
         case TAB_PHONES: ui::panel(dc, S(20), S(178), S(780), S(200), L"CELULARES AUTORIZADOS", ui::CYAN, g_fontPixelSmall); break;
         case TAB_REMOTE: ui::panel(dc, S(20), S(178), S(780), S(150), L"JOGAR FORA DE CASA", ui::CYAN, g_fontPixelSmall); break;
         default: break;
