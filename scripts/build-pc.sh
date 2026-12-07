@@ -44,6 +44,7 @@ build_exe() {
 
 build_uninst() {
     cd "$ROOT/instalador"
+    cp -f "$ROOT/build/BaseGamerHost.exe" .  # o NSIS confere os arquivos mesmo só gerando o desinstalador
     makensis -V2 -DINNER BaseGamer.nsi
     ./gera-desinstalador.exe
     mv -f "Desinstalar Base Gamer.exe" "$ROOT/build/"
