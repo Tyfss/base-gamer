@@ -29,6 +29,8 @@ struct RemoteInfo {
     std::vector<std::string> ipv6;
     std::string publicAddr;         // "ip:porta" para o celular usar fora de casa (vazio = ainda não dá)
     std::string summary;            // texto para a janela
+    bool wakeIpv6 = false;          // dá para ligar o PC de fora de casa pelo IPv6 (caminho aberto no roteador)
+    std::string wakeIpv6Note;       // explicação curta
 };
 
 // Começa o teste (e mantém a porta aberta no roteador, renovando a cada 20 min).

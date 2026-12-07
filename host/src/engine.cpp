@@ -160,9 +160,15 @@ void runEngine(const Config& cfg, std::atomic<bool>& stop, HostStatus& status) {
     }
     // Dados do PC que o celular coloca no resumo da sessão.
     const std::string macs = UdpServer::localMacs();  // para o celular ligar o PC (Wake-on-LAN)
+    // IPv6 do PC: com o caminho aberto no roteador, o celular consegue ligar o PC de fora de casa.
+    auto wakeIpv6 = []() {
+        std::string out;
+        for (auto& ip : remoteInfo().ipv6) out += (out.empty() ? "" : ",") + ip;
+        return out;
+    };
     auto hostInfo = [&]() {
         return gpuName + "\t" + cpuName + "\t" + (encoder ? encoder->name() : "-") + "\t" +
-               (encoder ? codecName(encoder->codec()) : "-") + "\t" + winVer + "\t" + macs;
+               (encoder ? codecName(encoder->codec()) : "-") + "\t" + winVer + "\t" + macs + "\t" + wakeIpv6();
     };
     if (softwareEnc) {
         es.fps = std::min(es.fps, 60);

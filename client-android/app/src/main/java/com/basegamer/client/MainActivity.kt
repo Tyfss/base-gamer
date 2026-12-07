@@ -141,13 +141,14 @@ class MainActivity : Activity() {
                 pc.needsQr -> "LER O QR DE NOVO" to Arcade.YELLOW
                 inLan != null -> "ONLINE · CASA" to Arcade.GREEN
                 waking[pc.id]?.let { System.currentTimeMillis() - it < 90_000 } == true -> "LIGANDO O PC... AGUARDE" to Arcade.YELLOW
-                pc.macs.isNotEmpty() && isOnWifi() -> "DESLIGADO? SEGURE PARA LIGAR" to Arcade.DIM
+                pc.macs.isNotEmpty() && isOnWifi() -> "DESLIGADO? TOQUE EM ENERGIA" to Arcade.DIM
                 pc.deviceKey != null -> "FORA DE CASA · INTERNET" to Arcade.CYAN
                 else -> "OFFLINE · CONECTE NO WI-FI DE CASA" to Arcade.DIM
             }
             savedList.addView(card(pc.name, sub, color,
                 onClick = { if (pc.needsQr) askRescan(pc) else connectSaved(pc, inLan) },
-                onLongClick = { pcMenu(pc, inLan != null) }))
+                onLongClick = { confirmRemove(pc) },
+                action = if (pc.needsQr) null else ("ENERGIA" to { energyMenu(pc, inLan) })))
         }
 
         foundList.removeAllViews()
@@ -160,7 +161,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun card(title: String, subtitle: String, statusColor: Int, onClick: () -> Unit, onLongClick: (() -> Unit)?): View {
+    private fun card(title: String, subtitle: String, statusColor: Int, onClick: () -> Unit, onLongClick: (() -> Unit)?,
+                     action: Pair<String, () -> Unit>? = null): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(14))
@@ -176,8 +178,32 @@ class MainActivity : Activity() {
         box.addView(Arcade.label(this, subtitle, statusColor, 8f).apply { setPadding(0, dp(10), 0, 0) })
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.bottomMargin = dp(12)
-        box.layoutParams = lp
-        return box
+        if (action == null) {
+            box.layoutParams = lp
+            return box
+        }
+        // Botão ao lado do PC (ex.: ENERGIA): ligar, suspender, desligar.
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp
+        }
+        box.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        row.addView(box)
+        val btn = Arcade.label(this, action.first, Arcade.PINK, 8f).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = Arcade.box(this@MainActivity)
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                action.second()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                leftMargin = dp(8)
+            }
+        }
+        row.addView(btn)
+        return row
     }
 
     private fun hint(text: String) = Arcade.body(this, text, Arcade.WHITE, 18f).apply {
@@ -218,11 +244,11 @@ class MainActivity : Activity() {
             ))
     }
 
-    private fun connectSaved(pc: SavedPc, inLan: FoundPc?) {
+    private fun connectSaved(pc: SavedPc, inLan: FoundPc?, power: String? = null) {
         if (inLan != null) {
             // Atualiza o IP salvo (pode ter mudado) e conecta.
             if (pc.ips.firstOrNull() != inLan.ip) store.save(pc.copy(ips = listOf(inLan.ip) + pc.ips.filter { it != inLan.ip }))
-            startStream(listOf("${inLan.ip}:${inLan.port}"), pc, remote = false)
+            startStream(listOf("${inLan.ip}:${inLan.port}"), pc, remote = false, power = power)
             return
         }
         // Não está na rede de casa: tenta o endereço de fora de casa e os últimos IPs de casa.
@@ -235,7 +261,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Não sei o endereço desse PC. Leia o QR code de novo.", Toast.LENGTH_LONG).show()
             return
         }
-        startStream(targets, current, remote = current.deviceKey != null)
+        startStream(targets, current, remote = current.deviceKey != null, power = power)
     }
 
     private val waking = mutableMapOf<String, Long>()
@@ -245,38 +271,49 @@ class MainActivity : Activity() {
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
     } catch (_: Exception) { false }
 
-    /** Segurar o PC na lista: ligar (Wake-on-LAN) ou remover. */
-    private fun pcMenu(pc: SavedPc, online: Boolean) {
+    /** Botão ENERGIA ao lado do PC: ligar (Wake-on-LAN), suspender, desligar ou reiniciar. */
+    private fun energyMenu(pc: SavedPc, inLan: FoundPc?) {
+        val online = inLan != null
+        val canReach = online || pc.deviceKey != null
         val opts = mutableListOf<Arcade.Option>()
-        if (!online) {
-            opts.add(Arcade.Option("LIGAR O PC", Arcade.GREEN) { wake(pc) })
+        if (!online) opts.add(Arcade.Option("LIGAR O PC", Arcade.GREEN) { wake(pc) })
+        if (canReach) {
+            opts.add(Arcade.Option("SUSPENDER (RECOMENDADO)", Arcade.YELLOW) { connectSaved(pc, inLan, "suspender") })
+            opts.add(Arcade.Option("DESLIGAR", Arcade.RED) { connectSaved(pc, inLan, "desligar") })
+            opts.add(Arcade.Option("REINICIAR", Arcade.CYAN) { connectSaved(pc, inLan, "reiniciar") })
         }
-        opts.add(Arcade.Option("REMOVER", Arcade.RED) { confirmRemove(pc) })
         opts.add(Arcade.Option("CANCELAR", Arcade.DIM) {})
-        Arcade.dialog(this, pc.name, if (online) "O PC está ligado e na rede de casa." else null, options = opts)
+        val msg = if (online) "O PC está ligado. Prefira SUSPENDER: assim dá para ligar de novo pelo celular."
+        else "Para ligar pelo celular, deixe o PC SUSPENSO (não desligado) e prepare o PC uma vez " +
+            "(no programa do PC: aba LIGAR O PC).\n\nNa rede de casa funciona sempre. Fora de casa, só se a " +
+            "internet da sua casa tiver IPv6 e o roteador deixar (veja AJUDA E DICAS)."
+        Arcade.dialog(this, pc.name, msg, options = opts)
     }
 
     private fun wake(pc: SavedPc) {
         if (pc.macs.isEmpty()) {
             Arcade.dialog(this, "AINDA NÃO DÁ PARA LIGAR",
-                "Conecte neste PC uma vez com o Base Gamer 1.6 (ou mais novo) no PC: o celular aprende o endereço " +
-                    "da placa de rede dele. Depois é só segurar o PC aqui e tocar em LIGAR O PC.",
+                "Conecte neste PC uma vez com o programa do PC 1.6 (ou mais novo): o celular aprende o endereço " +
+                    "da placa de rede dele. Depois é só tocar em ENERGIA > LIGAR O PC.",
                 options = listOf(Arcade.Option("ENTENDI", Arcade.YELLOW) {}))
             return
         }
-        if (!isOnWifi()) {
+        val lan = isOnWifi()
+        if (!lan && pc.ip6s.isEmpty()) {
             Arcade.dialog(this, "SÓ NA REDE DE CASA",
-                "Para ligar o PC, o celular precisa estar no mesmo Wi-Fi que ele. Fora de casa ainda não dá.",
+                "Fora de casa, o celular só consegue ligar o PC pelo IPv6, e a internet da casa do PC não tem IPv6 " +
+                    "(ou ainda não informou). Conecte no Wi-Fi de casa para ligar.",
                 options = listOf(Arcade.Option("ENTENDI", Arcade.YELLOW) {}))
             return
         }
         Thread({
-            val ok = WakeOnLan.send(pc.macs, pc.ips)
+            val n = WakeOnLan.send(pc.macs, pc.ips, pc.ip6s, lan)
             ui.post {
-                if (ok) {
+                if (n > 0) {
                     waking[pc.id] = System.currentTimeMillis()
                     refreshLists()
-                    Toast.makeText(this, "Sinal enviado. O PC deve aparecer como ONLINE em até 1 minuto.", Toast.LENGTH_LONG).show()
+                    val how = if (lan) "pela rede de casa" + (if (pc.ip6s.isNotEmpty()) " e pelo IPv6" else "") else "pela internet (IPv6)"
+                    Toast.makeText(this, "Sinal enviado $how. O PC deve ligar em até 1 minuto.", Toast.LENGTH_LONG).show()
                 } else {
                     Toast.makeText(this, "Não consegui mandar o sinal pela rede.", Toast.LENGTH_LONG).show()
                 }
@@ -293,12 +330,12 @@ class MainActivity : Activity() {
     }
 
     /** Conecta no PC (a biblioteca de jogos aparece em seguida, na tela do jogo). */
-    private fun startStream(targets: List<String>, pc: SavedPc, remote: Boolean) {
+    private fun startStream(targets: List<String>, pc: SavedPc, remote: Boolean, power: String? = null) {
         // O layout de cada jogo é escolhido depois, na biblioteca (e fica lembrado por jogo).
-        launchStream(targets, pc, remote, LayoutStore(this).lastUsed)
+        launchStream(targets, pc, remote, LayoutStore(this).lastUsed, power)
     }
 
-    private fun launchStream(targets: List<String>, pc: SavedPc, remote: Boolean, layout: String) {
+    private fun launchStream(targets: List<String>, pc: SavedPc, remote: Boolean, layout: String, power: String? = null) {
         if (remote) Toast.makeText(this, "Procurando o PC pela internet...", Toast.LENGTH_SHORT).show()
         val first = targets.firstOrNull() ?: "0.0.0.0:${pc.port}"
         startActivity(
@@ -310,6 +347,7 @@ class MainActivity : Activity() {
                 .putExtra(StreamActivity.EXTRA_NAME, pc.name)
                 .putExtra(StreamActivity.EXTRA_PC_ID, pc.id)
                 .putExtra(StreamActivity.EXTRA_LAYOUT, layout)
+                .apply { if (power != null) putExtra(StreamActivity.EXTRA_POWER, power) }
         )
     }
 
@@ -342,6 +380,6 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        const val VERSION = "1.6"
+        const val VERSION = "1.7"
     }
 }

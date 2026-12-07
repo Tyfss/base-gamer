@@ -22,6 +22,8 @@
 #include "qrcodegen.hpp"
 #include "remote.h"
 #include "virtual_display.h"
+#include "wake_status.h"
+#include <memory>
 #include "library.h"
 #include "audio_route.h"
 #include "theme.h"
@@ -43,6 +45,9 @@ static HWND g_lblStatus, g_lblDetail, g_lblPair, g_cmbMonitor, g_cmbFps, g_cmbBi
 static HWND g_chkAutostart, g_chkMinimized, g_btnApply, g_editLog, g_chkPhoneAudio, g_cmbSilent, g_chkVirtual;
 static std::vector<std::wstring> g_silentIds;
 static HWND g_listDevices, g_btnRemove, g_btnNewKey, g_lblRemote, g_btnRetest, g_btnLibrary, g_chkRemote;
+static HWND g_lblWake, g_btnWakePrepare, g_lblBios;
+static WakeStatus g_wake;
+static std::atomic<bool> g_wakeBusy{false};
 static HWND g_libWnd, g_libList;
 static std::vector<std::string> g_libIds;
 static unsigned g_libShown = ~0u;
@@ -59,8 +64,9 @@ static size_t g_monitorsShown = 0;
 static bool g_trayHintShown = false;
 static float g_scale = 1.f;
 // Abas: a maioria só precisa da primeira (conectar o celular); o resto fica para quem quiser mexer.
-enum { TAB_HOME, TAB_SETTINGS, TAB_PHONES, TAB_REMOTE, TAB_LOG, TAB_COUNT };
-static const wchar_t* TAB_NAMES[TAB_COUNT] = {L"INICIO", L"CONFIGURAR", L"CELULARES", L"FORA DE CASA", L"DETALHES"};
+enum { TAB_HOME, TAB_SETTINGS, TAB_PHONES, TAB_REMOTE, TAB_WAKE, TAB_LOG, TAB_COUNT };
+static const wchar_t* TAB_NAMES[TAB_COUNT] = {L"INICIO", L"CONFIGURAR", L"CELULARES", L"FORA DE CASA", L"LIGAR O PC",
+                                              L"DETALHES"};
 static int g_tab = TAB_HOME;
 static int g_buildTab = -1;  // aba dos controles sendo criados (-1 = sempre visível)
 static std::vector<std::pair<HWND, int>> g_tabCtl;
@@ -70,10 +76,11 @@ enum : int {
     ID_MONITOR = 101, ID_FPS, ID_BITRATE, ID_CODEC, ID_ENCODER, ID_AUTOSTART, ID_MINIMIZED, ID_APPLY, ID_LOG,
     ID_DEVICES, ID_REMOVE, ID_NEWKEY, ID_RETEST, ID_LIBRARY, ID_SHOWQR,
     ID_LIB_LIST, ID_LIB_ADD, ID_LIB_REMOVE, ID_LIB_RESCAN, ID_LIB_UNHIDE,
-    ID_TAB0 = 150, ID_REMOTE = 170,
+    ID_TAB0 = 150, ID_REMOTE = 170, ID_WAKE_PREPARE = 171,
     ID_TRAY_OPEN = 201, ID_TRAY_EXIT,
 };
 constexpr UINT WM_TRAY = WM_APP + 1;
+constexpr UINT WM_WAKE_STATUS = WM_APP + 2;  // terminou de ler a situação do "ligar pelo celular"
 constexpr UINT_PTR TIMER_UI = 1;
 constexpr UINT_PTR TIMER_QR = 2;
 // O QR code leva a chave de pareamento: fica escondido e aparece só quando pedido (some sozinho em 2 min).
@@ -204,6 +211,7 @@ static void paintChrome(HDC dc) {
         case TAB_SETTINGS: ui::panel(dc, S(20), S(178), S(780), S(330), L"AJUSTES", ui::CYAN, g_fontPixelSmall); break;
         case TAB_PHONES: ui::panel(dc, S(20), S(178), S(780), S(200), L"CELULARES AUTORIZADOS", ui::CYAN, g_fontPixelSmall); break;
         case TAB_REMOTE: ui::panel(dc, S(20), S(178), S(780), S(150), L"JOGAR FORA DE CASA", ui::CYAN, g_fontPixelSmall); break;
+        case TAB_WAKE: ui::panel(dc, S(20), S(178), S(780), S(330), L"LIGAR O PC PELO CELULAR", ui::CYAN, g_fontPixelSmall); break;
         default: break;
     }
 }
@@ -315,7 +323,7 @@ static void createControls() {
     g_lblStatus = label(L"Iniciando...", 330, 18, 290, 32, g_fontBold, ui::YELLOW);
     g_btnLibrary = button(L"BIBLIOTECA", 625, 18, 175, 34, ID_LIBRARY, ui::YELLOW);
     g_lblDetail = label(L"", 330, 56, 470, 60, g_font, ui::DIM);
-    static const int tabW[TAB_COUNT] = {120, 170, 150, 170, 150};
+    static const int tabW[TAB_COUNT] = {100, 145, 125, 145, 135, 105};
     for (int i = 0, x = 20; i < TAB_COUNT; x += tabW[i] + 5, i++)
         g_tabBtn[i] = button(TAB_NAMES[i], x, 126, tabW[i], 34, ID_TAB0 + i, i == 0 ? ui::YELLOW : ui::DIM);
 
@@ -326,7 +334,8 @@ static void createControls() {
     label(L"1. Instale o app Base Gamer no celular.\n\n"
           L"2. No app, toque em ADICIONAR PC e leia o QR code (clique em MOSTRAR QR).\n\n"
           L"3. Toque no nome do PC no celular para jogar — em casa ou fora dela.\n\n"
-          L"Dúvidas (ligar o PC pelo celular, internet travando, tela preta)? No app: AJUDA E DICAS.",
+          L"Ligar e desligar o PC pelo celular: aba LIGAR O PC.\n"
+          L"Dúvidas (internet travando, tela preta)? No app: AJUDA E DICAS.",
           330, 200, 455, 290, g_font, ui::WHITE);
 
     // ---- CONFIGURAR ----
@@ -379,6 +388,13 @@ static void createControls() {
     label(L"Para o celular achar o PC pela internet, o Base Gamer usa o ntfy.sh (recados cifrados) e servidores "
           L"STUN do Google e da Cloudflare. O jogo em si vai direto do PC para o celular, cifrado.",
           36, 368, 750, 60, g_fontNote, ui::DIM);
+
+    // ---- LIGAR O PC ----
+    g_buildTab = TAB_WAKE;
+    g_lblWake = label(L"Verificando...", 36, 198, 560, 128, g_font, ui::WHITE);
+    g_btnWakePrepare = button(L"PREPARAR O WINDOWS", 600, 200, 185, 34, ID_WAKE_PREPARE, ui::GREEN);
+    label(L"(pede permissão; a internet\ncai por alguns segundos)", 602, 238, 190, 40, g_fontNote, ui::DIM);
+    g_lblBios = label(L"", 36, 332, 750, 170, g_font, ui::YELLOW);
 
     // ---- DETALHES ----
     g_buildTab = TAB_LOG;
@@ -630,6 +646,43 @@ static void openLibraryWindow() {
     SetForegroundWindow(g_libWnd);
 }
 
+// Lê (e, se pedido, prepara) a situação do "ligar o PC pelo celular" numa thread; a janela atualiza depois.
+static void refreshWake(bool prepare) {
+    if (g_wakeBusy.exchange(true)) return;
+    if (prepare) SetWindowTextW(g_lblWake, L"Preparando a placa de rede... (aceite o pedido de permissão do Windows)");
+    std::thread([prepare] {
+        if (prepare) prepareWake();
+        WakeStatus st = readWakeStatus();
+        PostMessageW(g_wnd, WM_WAKE_STATUS, 0, (LPARAM)new WakeStatus(st));
+    }).detach();
+}
+
+static void showWakeStatus() {
+    std::wstring t = L"Suspenda o PC pelo celular (menu do jogo > SUSPENDER) e ligue de novo pelo botão ENERGIA do app.\n\n";
+    if (g_wake.nic.empty())
+        t += L"[!] Placa com cabo: nenhuma conectada. Pelo Wi-Fi do PC quase nunca dá para ligar.\n";
+    else
+        t += L"[OK] Placa com cabo: " + g_wake.nic + L"\n";
+    if (!g_wake.nic.empty())
+        t += g_wake.armed ? L"[OK] Windows: pronto.\n" : L"[!] Windows: falta preparar. Clique em PREPARAR O WINDOWS.\n";
+    RemoteInfo ri = remoteInfo();
+    if (!g_cfg.remoteEnabled)
+        t += L"[-] Fora de casa: desligado (aba FORA DE CASA). Só na rede de casa.";
+    else if (!ri.done)
+        t += L"[-] Fora de casa: testando a internet...";
+    else if (ri.ipv6.empty())
+        t += L"[-] Fora de casa: esta internet não tem IPv6; só dá para ligar na rede de casa.";
+    else if (ri.wakeIpv6)
+        t += L"[OK] Fora de casa: pode funcionar pelo IPv6 (o roteador abriu o caminho). Teste pelos dados móveis.";
+    else
+        t += L"[-] Fora de casa: o roteador não abriu o caminho IPv6; só dá para ligar na rede de casa.";
+    SetWindowTextW(g_lblWake, t.c_str());
+    std::wstring b = L"FALTA 1 PASSO NA BIOS (só uma vez)";
+    if (!g_wake.boardModel.empty()) b += L" · " + g_wake.boardMaker + L" " + g_wake.boardModel;
+    b += L"\n" + biosGuide(g_wake.boardMaker) + L"\n(os nomes podem mudar um pouco conforme a versão da BIOS)";
+    SetWindowTextW(g_lblBios, b.c_str());
+}
+
 static void setRemoteEnabled(bool on) {
     if (on == g_cfg.remoteEnabled) return;
     g_cfg.remoteEnabled = on;
@@ -785,9 +838,13 @@ static LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_COMMAND:
             if (HIWORD(wp) == BN_CLICKED && lp) ui::onClicked((HWND)lp);  // caixas de marcar
-            if (LOWORD(wp) >= ID_TAB0 && LOWORD(wp) < ID_TAB0 + TAB_COUNT) showTab(LOWORD(wp) - ID_TAB0);
+            if (LOWORD(wp) >= ID_TAB0 && LOWORD(wp) < ID_TAB0 + TAB_COUNT) {
+                showTab(LOWORD(wp) - ID_TAB0);
+                if (g_tab == TAB_WAKE) refreshWake(false);
+            }
             else if (LOWORD(wp) == ID_SHOWQR) setQrVisible(true);
             else if (LOWORD(wp) == ID_REMOTE) setRemoteEnabled(ui::getCheck(g_chkRemote));
+            else if (LOWORD(wp) == ID_WAKE_PREPARE) refreshWake(true);
             else if (LOWORD(wp) == ID_APPLY) applySettings();
             else if (LOWORD(wp) == ID_REMOVE) removeSelectedDevice();
             else if (LOWORD(wp) == ID_NEWKEY) regeneratePairKey();
@@ -799,6 +856,13 @@ static LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             else if (LOWORD(wp) == ID_TRAY_OPEN) showWindow();
             else if (LOWORD(wp) == ID_TRAY_EXIT) DestroyWindow(w);
             return 0;
+        case WM_WAKE_STATUS: {
+            std::unique_ptr<WakeStatus> st((WakeStatus*)lp);
+            g_wake = *st;
+            g_wakeBusy = false;
+            showWakeStatus();
+            return 0;
+        }
         case WM_TRAY:
             if (LOWORD(lp) == WM_LBUTTONDBLCLK || LOWORD(lp) == WM_LBUTTONUP) showWindow();
             else if (LOWORD(lp) == WM_RBUTTONUP) {
@@ -866,7 +930,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     timeBeginPeriod(1);
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     logInit();
-    logf("Base Gamer 1.6\n");
+    logf("Base Gamer 1.7\n");
     // "Iniciar com o Windows" aponta sempre para este programa (ex.: depois de instalar numa pasta nova).
     if (isAutostartEnabled()) setAutostart(true);
 

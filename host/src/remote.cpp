@@ -59,6 +59,9 @@ struct Gateway {
     std::string localIp;  // IP deste PC visto pelo roteador
 };
 Gateway g_gw;
+Gateway g_fw6;                                 // firewall IPv6 do roteador (UPnP), se ele tiver
+std::vector<std::string> g_upnpLocations;      // aparelhos UPnP achados no último teste
+std::map<std::string, std::string> g_pinholes; // IPv6 do PC -> id do "buraquinho" no roteador
 
 void publish(const RemoteInfo& info) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -376,7 +379,7 @@ bool natpmp(const Iface& f, uint16_t port, int lifetime, std::string& wanIp) {
     return ok;
 }
 
-bool loadGateway(const std::string& location, Gateway& gw) {
+bool loadGateway(const std::string& location, Gateway& gw, bool firewall6 = false) {
     std::string host, path;
     int port;
     if (!parseUrl(location, host, port, path)) return false;
@@ -389,8 +392,12 @@ bool loadGateway(const std::string& location, Gateway& gw) {
     const char* wanted[] = {"urn:schemas-upnp-org:service:WANIPConnection:2",
                             "urn:schemas-upnp-org:service:WANIPConnection:1",
                             "urn:schemas-upnp-org:service:WANPPPConnection:1"};
+    // Firewall IPv6 do roteador (abre "buraquinhos" para o sinal de ligar o PC chegar pela internet).
+    const char* wantedFw[] = {"urn:schemas-upnp-org:service:WANIPv6FirewallControl:1"};
     std::string lx = lower(xml);
-    for (auto* w : wanted) {
+    std::vector<const char*> list = firewall6 ? std::vector<const char*>(std::begin(wantedFw), std::end(wantedFw))
+                                              : std::vector<const char*>(std::begin(wanted), std::end(wanted));
+    for (auto* w : list) {
         size_t p = lx.find(lower(w));
         if (p == std::string::npos) continue;
         size_t svcStart = lx.rfind("<service>", p);
@@ -483,6 +490,7 @@ void runUpnp(RemoteInfo& info, uint16_t port) {
     }
     info.gatewayIp = ifaces[0].gatewayIp;
     auto locations = ssdpDiscover(ifaces);
+    g_upnpLocations = locations;
     for (auto& loc : locations) {
         Gateway gw;
         if (loadGateway(loc, gw)) {
@@ -522,6 +530,60 @@ void runUpnp(RemoteInfo& info, uint16_t port) {
 // ---------------------------------------------------------------------------
 // IPv6 público
 // ---------------------------------------------------------------------------
+// Ligar o PC pelo celular de fora de casa: o sinal de acordar (pacote mágico, porta 9) vai pela internet até o
+// IPv6 do PC. A placa de rede responde mesmo com o PC suspenso, mas o firewall IPv6 do roteador costuma barrar
+// pacotes que chegam de fora. Pedimos a ele (UPnP) um "buraquinho" só para a porta 9 do PC, renovado a cada teste.
+void runWakePinholes(RemoteInfo& info) {
+    info.wakeIpv6 = false;
+    if (info.ipv6.empty()) { info.wakeIpv6Note = "sem IPv6 nesta internet"; return; }
+    if (!g_fw6.ok) {
+        g_fw6 = Gateway{};
+        for (auto& loc : g_upnpLocations)
+            if (loadGateway(loc, g_fw6, true)) break;
+    }
+    if (!g_fw6.ok) {
+        info.wakeIpv6Note = "o roteador nao oferece o controle de firewall IPv6 (UPnP)";
+        return;
+    }
+    std::string resp;
+    if (soap(g_fw6, "GetFirewallStatus", "", resp) == 200) {
+        if (tagValue(resp, "FirewallEnabled") == "0") {
+            info.wakeIpv6 = true;
+            info.wakeIpv6Note = "o firewall IPv6 do roteador esta desligado (o sinal entra direto)";
+            return;
+        }
+        if (tagValue(resp, "InboundPinholeAllowed") == "0") {
+            info.wakeIpv6Note = "o roteador nao deixa abrir caminho IPv6 (desligado nas configuracoes dele)";
+            return;
+        }
+    }
+    int ok = 0;
+    std::string err;
+    for (auto& ip : info.ipv6) {
+        auto it = g_pinholes.find(ip);
+        if (it != g_pinholes.end()) {
+            std::string r2;
+            if (soap(g_fw6, "UpdatePinhole", "<UniqueID>" + it->second + "</UniqueID><NewLeaseTime>86400</NewLeaseTime>", r2) == 200) {
+                ok++;
+                continue;
+            }
+            g_pinholes.erase(it);
+        }
+        std::string args = "<RemoteHost></RemoteHost><RemotePort>0</RemotePort><InternalClient>" + ip +
+                           "</InternalClient><InternalPort>9</InternalPort><Protocol>17</Protocol>"
+                           "<LeaseTime>86400</LeaseTime>";
+        std::string r3;
+        if (soap(g_fw6, "AddPinhole", args, r3) == 200) {
+            g_pinholes[ip] = tagValue(r3, "UniqueID");
+            ok++;
+        } else {
+            err = upnpErrorText(r3);
+        }
+    }
+    info.wakeIpv6 = ok > 0;
+    info.wakeIpv6Note = ok > 0 ? "caminho IPv6 aberto no roteador (porta 9)" : "o roteador recusou abrir o caminho IPv6: " + err;
+}
+
 void runIpv6(RemoteInfo& info) {
     ULONG size = 32 * 1024;
     std::vector<uint8_t> buf(size);
@@ -604,11 +666,13 @@ void worker() {
         runStun(info);
         runUpnp(info, g_port);
         runIpv6(info);
+        runWakePinholes(info);
         conclude(info, g_port);
         publish(info);
         logf("[fora de casa] %s\n", info.summary.c_str());
         if (!info.upnpWanIp.empty()) logf("[fora de casa] Roteador diz que o IP dele e %s\n", info.upnpWanIp.c_str());
         if (info.stunPort1) logf("[fora de casa] Portas vistas pela internet: %d / %d\n", info.stunPort1, info.stunPort2);
+        logf("[ligar pelo celular] IPv6: %s\n", info.wakeIpv6Note.c_str());
 
         // Espera 20 min (ou o botão "Testar de novo") e renova.
         std::unique_lock<std::mutex> lock(g_cvMutex);

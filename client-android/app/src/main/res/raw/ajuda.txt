@@ -1,24 +1,30 @@
 LIGAR E DESLIGAR O PC PELO CELULAR
 
-• Para desligar: no jogo, toque em ⚙ e escolha SUSPENDER / DESLIGAR O PC.
+• Use o botão ENERGIA ao lado do PC, na tela inicial do app (ou, durante o jogo, ⚙ > SUSPENDER / DESLIGAR O PC).
 
-• Prefira SUSPENDER. O PC "dorme" gastando pouca energia e volta em segundos com tudo aberto. Um PC suspenso pode ser ligado pelo celular; um PC desligado de vez, na maioria das vezes, só pelo botão.
+• Prefira SUSPENDER. O PC "dorme" gastando pouca energia e volta em segundos com tudo aberto. Só um PC SUSPENSO pode ser ligado pelo celular — desligado de vez, quase sempre só pelo botão do PC.
 
-• Para ligar: na tela inicial do app, segure o PC na lista e toque em LIGAR O PC. Em até 1 minuto ele aparece como ONLINE.
+• Para ligar: ENERGIA > LIGAR O PC. Em até 1 minuto ele aparece como ONLINE.
 
-• Só funciona na rede de casa: o celular precisa estar no mesmo Wi-Fi que o PC. De fora de casa ainda não dá para ligar o PC, então deixe ele ligado antes de sair.
+• O celular precisa conectar no PC uma vez (programa do PC 1.6 ou mais novo) para aprender o endereço da placa de rede dele.
 
-• O celular precisa conectar no PC uma vez (com o programa do PC 1.6 ou mais novo) para aprender o endereço da placa de rede dele.
+• O PC precisa estar no CABO DE REDE. Pelo Wi-Fi do PC quase nunca funciona.
 
-PRIMEIRA VEZ: ATIVAR O "WAKE-ON-LAN" NO PC
+LIGAR DE FORA DE CASA (BÔNUS, NEM TODA CASA TEM)
 
-Funciona com o PC no cabo de rede (pelo Wi-Fi do PC quase nunca funciona).
+• Na rede de casa (celular no mesmo Wi-Fi do PC) funciona sempre.
+• Fora de casa, o sinal de ligar só chega se a internet da casa do PC tiver IPv6 E o roteador deixar o sinal entrar. O programa do PC pede isso ao roteador sozinho; na aba LIGAR O PC ele mostra se deu certo.
+• Se não der, deixe o PC ligado (ou suspenso e ligue ainda em casa) antes de sair.
 
-1. No PC, abra o Gerenciador de Dispositivos (clique com o botão direito no Iniciar).
-2. Abra "Adaptadores de rede" e dê dois cliques na placa de rede com fio (ex.: Realtek, Intel ou Killer "Ethernet").
-3. Aba "Gerenciamento de Energia": marque "Permitir que este dispositivo ative o computador" e "Permitir apenas que um pacote mágico ative o computador".
-4. Aba "Avançado": procure "Wake on Magic Packet" (ou "Ativação por Magic Packet") e deixe "Ativado".
-5. Para ligar até com o PC desligado de vez (não só suspenso): ative "Wake on LAN" ou "Power On By PCI-E" na BIOS da placa-mãe e desligue a "Inicialização rápida" do Windows (Painel de Controle > Opções de Energia > Escolher a função dos botões de energia).
+PRIMEIRA VEZ: PREPARAR O PC (SÓ UMA VEZ)
+
+1. Windows: o instalador do PC já faz isso (opção "Ligar o PC pelo celular"). Se pulou, abra o programa do PC, aba LIGAR O PC, e clique em PREPARAR O WINDOWS.
+2. BIOS da placa-mãe: não dá para fazer pelo Windows. A aba LIGAR O PC mostra o passo a passo da marca da sua placa-mãe. Em resumo:
+   - MSI: Settings > Advanced > Power Management Setup > ErP Ready: Disabled; Settings > Advanced > Wake Up Event Setup > Wake Up Event By: BIOS e Resume By PCI-E Device: Enabled.
+   - ASUS: Advanced > APM Configuration > ErP Ready: Disabled e Power On By PCI-E: Enabled.
+   - Gigabyte: Settings > Platform Power > ErP: Disabled e Wake on LAN: Enabled.
+   - ASRock: Advanced > ACPI Configuration > PCIE Devices Power On: Enabled.
+   Para entrar na BIOS: reinicie o PC e aperte DEL (ou F2) várias vezes. Para salvar: F10.
 
 INTERNET MAIS ESTÁVEL
 

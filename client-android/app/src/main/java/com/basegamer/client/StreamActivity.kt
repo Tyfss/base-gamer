@@ -293,6 +293,20 @@ class StreamActivity : Activity(), SurfaceHolder.Callback {
             ), onDismiss = { hideSystemBars() })
     }
 
+    @Volatile private var powerSent = false
+
+    private fun powerAndLeave(action: String) {
+        client?.power(action)
+        ui.postDelayed({ client?.power(action) }, 300)
+        Toast.makeText(this, when (action) {
+            "suspender" -> "PC suspenso. Para ligar: botão ENERGIA > LIGAR O PC."
+            "desligar" -> "Desligando o PC..."
+            else -> "Reiniciando o PC..."
+        }, Toast.LENGTH_LONG).show()
+        exiting = true
+        ui.postDelayed({ finish() }, 900)
+    }
+
     private fun powerAndExit(action: String) {
         client?.power(action)
         ui.postDelayed({ client?.power(action) }, 300)  // UDP pode perder: manda de novo
@@ -380,8 +394,16 @@ class StreamActivity : Activity(), SurfaceHolder.Callback {
         c.onHostInfo = { info ->
             // Guarda as placas de rede do PC: com elas o celular consegue ligar o PC depois (Wake-on-LAN).
             val macs = info.getOrNull(5)?.split(',')?.filter { it.length == 17 }.orEmpty()
+            val ip6s = info.getOrNull(6)?.split(',')?.filter { it.contains(':') }.orEmpty()
             val id = intent.getStringExtra(EXTRA_PC_ID)
-            if (macs.isNotEmpty() && id != null) PcStore(this).setMacs(id, macs)
+            if (macs.isNotEmpty() && id != null) PcStore(this).setWake(id, macs, ip6s)
+            // Aberto só para mandar um comando de energia (botão ENERGIA da tela inicial): manda e sai.
+            intent.getStringExtra(EXTRA_POWER)?.let { action ->
+                if (!powerSent) {
+                    powerSent = true
+                    ui.post { powerAndLeave(action) }
+                }
+            }
         }
         c.onLaunchResult = { ok, msg ->
             ui.post {
@@ -793,5 +815,7 @@ class StreamActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_TARGETS = "targets"
         /** true = fora de casa: acha o PC pelo ponto de encontro antes de conectar. */
         const val EXTRA_REMOTE = "remote"
+        /** Só manda um comando de energia ("suspender" | "desligar" | "reiniciar") e fecha. */
+        const val EXTRA_POWER = "power"
     }
 }

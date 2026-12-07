@@ -15,6 +15,7 @@ data class SavedPc(
     val deviceKey: String? = null, // chave própria deste celular, entregue pelo PC no primeiro acesso
     val publicAddr: String? = null, // "ip:porta" para jogar fora de casa (vem do QR e é atualizado pela rede de casa)
     val macs: List<String> = emptyList(), // placas de rede do PC, para ligar com Wake-on-LAN (PC 1.6+)
+    val ip6s: List<String> = emptyList(), // IPv6 do PC: para tentar ligar de fora de casa (PC 1.6+)
 ) {
     /** Sem nenhuma chave: precisa ler o QR code (PCs salvos antes da versão com segurança). */
     val needsQr: Boolean get() = Auth.fromHex(deviceKey) == null && Auth.fromHex(pairKey) == null
@@ -40,6 +41,7 @@ class PcStore(context: Context) {
                     deviceKey = o.optString("deviceKey", "").ifEmpty { null },
                     publicAddr = o.optString("publicAddr", "").ifEmpty { null },
                     macs = o.optString("macs", "").split(',').filter { it.length == 17 },
+                    ip6s = o.optString("ip6s", "").split(',').filter { it.contains(':') },
                 )
             }
         } catch (_: Exception) {
@@ -64,9 +66,9 @@ class PcStore(context: Context) {
     }
 
     /** Guarda as placas de rede do PC (para ligar ele depois com Wake-on-LAN). */
-    fun setMacs(id: String, macs: List<String>) {
+    fun setWake(id: String, macs: List<String>, ip6s: List<String>) {
         val pc = get(id) ?: return
-        if (pc.macs != macs) save(pc.copy(macs = macs))
+        if (pc.macs != macs || pc.ip6s != ip6s) save(pc.copy(macs = macs, ip6s = ip6s))
     }
 
     /** O PC recusou (celular removido lá, ou QR code trocado): apaga as chaves; precisa ler o QR de novo. */
@@ -87,6 +89,7 @@ class PcStore(context: Context) {
                 pc.deviceKey?.let { put("deviceKey", it) }
                 pc.publicAddr?.let { put("publicAddr", it) }
                 if (pc.macs.isNotEmpty()) put("macs", pc.macs.joinToString(","))
+                if (pc.ip6s.isNotEmpty()) put("ip6s", pc.ip6s.joinToString(","))
             })
         }
         prefs.edit().putString("saved_pcs", arr.toString()).apply()

@@ -11,8 +11,8 @@ android {
         applicationId = "com.basegamer.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.6"
+        versionCode = 18
+        versionName = "1.7"
     }
 
     // Assinatura automática (GitHub Actions): a chave vem de variáveis de ambiente. No Android Studio continua
