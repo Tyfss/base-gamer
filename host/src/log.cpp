@@ -23,6 +23,8 @@ void logInit() {
     std::wstring dir = std::wstring(appdata) + L"\\BaseGamer";
     CreateDirectoryW(dir.c_str(), nullptr);
     std::wstring path = dir + L"\\log.txt";
+    // Guarda o registro da vez anterior (ex.: para saber por que o programa fechou).
+    MoveFileExW(path.c_str(), (dir + L"\\log-anterior.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_file = _wfopen(path.c_str(), L"w");
 }

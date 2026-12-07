@@ -68,6 +68,7 @@ enum { TAB_HOME, TAB_SETTINGS, TAB_PHONES, TAB_REMOTE, TAB_WAKE, TAB_LOG, TAB_CO
 static const wchar_t* TAB_NAMES[TAB_COUNT] = {L"INICIO", L"CONFIGURAR", L"CELULARES", L"FORA DE CASA", L"LIGAR O PC",
                                               L"DETALHES"};
 static int g_tab = TAB_HOME;
+static int g_restarts = 0;  // quantas vezes o programa já se reabriu sozinho depois de travar
 static int g_buildTab = -1;  // aba dos controles sendo criados (-1 = sempre visível)
 static std::vector<std::pair<HWND, int>> g_tabCtl;
 static HWND g_tabBtn[TAB_COUNT];
@@ -902,6 +903,7 @@ static void parseArgs(bool& tray) {
         std::wstring a = argv[i];
         auto next = [&](int def) { return i + 1 < argc ? _wtoi(argv[++i]) : def; };
         if (a == L"--tray") tray = true;
+        else if (a == L"--reaberto") g_restarts = next(1);
         else if (a == L"--monitor") g_cfg.monitor = next(-1) ;
         else if (a == L"--fps") g_cfg.fps = next(g_cfg.fps);
         else if (a == L"--bitrate") g_cfg.bitrateMbps = next(g_cfg.bitrateMbps);
@@ -913,9 +915,37 @@ static void parseArgs(bool& tray) {
     LocalFree(argv);
 }
 
+static HANDLE g_single = nullptr;
+
+// Se o programa travar: anota no registro e abre de novo (escondido), para o PC continuar pronto para jogar.
+static LONG WINAPI onCrash(EXCEPTION_POINTERS* e) {
+    static std::atomic<bool> once{false};
+    if (once.exchange(true)) return EXCEPTION_EXECUTE_HANDLER;
+    logf("[erro] O Base Gamer travou (codigo 0x%08lX no endereco %p).\n", e->ExceptionRecord->ExceptionCode,
+         e->ExceptionRecord->ExceptionAddress);
+    PhoneOnlyAudio::restoreAfterCrash();
+    if (g_restarts < 3) {
+        logf("[erro] Abrindo de novo...\n");
+        if (g_single) { ReleaseMutex(g_single); CloseHandle(g_single); g_single = nullptr; }
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --tray --reaberto " + std::to_wstring(g_restarts + 1);
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+        }
+    }
+    TerminateProcess(GetCurrentProcess(), 1);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     // Só um Base Gamer por vez: se já houver um aberto, mostra a janela dele.
     HANDLE single = CreateMutexW(nullptr, TRUE, L"BaseGamerHost_unico");
+    g_single = single;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(L"BaseGamerHostWindow", nullptr);
         if (other) {
@@ -931,6 +961,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     logInit();
     logf("Base Gamer 1.6\n");
+    SetUnhandledExceptionFilter(onCrash);
     // "Iniciar com o Windows" aponta sempre para este programa (ex.: depois de instalar numa pasta nova).
     if (isAutostartEnabled()) setAutostart(true);
 
@@ -939,6 +970,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     Library::get().rescan();
     bool tray = false;
     parseArgs(tray);
+    if (g_restarts > 0) logf("[erro] Reaberto sozinho depois de travar (%d). Veja log-anterior.txt.\n", g_restarts);
     if (g_cfg.startMinimized) tray = true;
     g_scale = GetDpiForSystem() / 96.f;
     ui::loadFonts();
